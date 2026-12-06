@@ -2,33 +2,15 @@
 //
 // Signal Room has no sign-in page today, but its configurator APIs read a Supabase Auth session
 // from this app's cookies (lib/supabase/server.ts). When such a session exists, the gate prefers
-// its email over the gate's own one-time-code cookie. getUser() verifies the token with Supabase
-// Auth (not just a cookie decode). Read-only: cookies are never written from here. Any failure,
-// missing env, a URL that is not the Faraday project, or an unconfirmed email → null.
-import { createServerClient } from "@supabase/ssr";
+// its email over the gate's own one-time-code cookie. The lookup itself is shared with the Edge
+// middleware (FDY-591) in lib/faraday-gate-app-email-core.ts; this wrapper feeds it next/headers.
 import { cookies } from "next/headers";
-import { isFaradayProjectUrl } from "@/lib/faradayGate";
+import { appEmailFromCookies } from "@/lib/faraday-gate-app-email-core";
 
 export async function signalRoomAppEmail(): Promise<string | null> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anonKey || !isFaradayProjectUrl(url)) return null;
   try {
     const cookieStore = cookies();
-    const supabase = createServerClient(url, anonKey, {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll() {
-          // read-only: the gate never refreshes or writes this app's session cookies
-        },
-      },
-    });
-    const { data, error } = await supabase.auth.getUser();
-    const user = data?.user;
-    if (error || !user?.email || !user.email_confirmed_at) return null;
-    return user.email;
+    return await appEmailFromCookies(() => cookieStore.getAll());
   } catch {
     return null;
   }

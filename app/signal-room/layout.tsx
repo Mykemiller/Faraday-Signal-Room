@@ -3,6 +3,7 @@ import GatePage from "@/lib/faraday-gate/ui/GatePage.tsx";
 import { Masthead } from "@/lib/faraday-masthead/ui/Masthead.tsx";
 import { SignalRoomAppBar } from "@/components/brand/SignalRoomAppBar";
 import { signalRoomAppEmail } from "@/lib/faraday-gate-app-email";
+import { readGateHeaders } from "@/lib/faradayGateProxy";
 import {
   SIGNALROOM_APP,
   SIGNALROOM_APP_NAME,
@@ -20,8 +21,17 @@ import {
 // gate a per-request decision: a build with no Supabase env must not prerender a frozen answer.
 export const dynamic = "force-dynamic";
 
+// FDY-591 (ADM-1.7i): middleware.ts now makes the decision BEFORE this layout renders. On a refusal
+// it rewrites to app/signal-room/faraday-gate (which renders nothing) and passes the verdict in
+// request headers it alone sets (a client's copy is stripped), so the feed page never runs. This
+// layout renders that verdict as the gate, and otherwise still runs its own guard as defense in
+// depth. The header can only close the surface, never open it.
 export default async function SignalRoomLayout({ children }: { children: React.ReactNode }) {
-  const gate = await guardSignalRoom({ cookieHeader: headers().get("cookie"), appEmail: signalRoomAppEmail });
+  const h = headers();
+  const proxied = readGateHeaders(h);
+  const gate = proxied
+    ? { pass: false as const, view: proxied.view, email: proxied.email }
+    : await guardSignalRoom({ cookieHeader: h.get("cookie"), appEmail: signalRoomAppEmail });
   if (!gate.pass) {
     return (
       <GatePage
