@@ -43,15 +43,32 @@ export function isFaradayProjectUrl(url: string | undefined | null): boolean {
 }
 
 /**
+ * True for an http(s) URL on the loopback interface (127.0.0.1, ::1, localhost). FDY-591: the
+ * gate smoke (scripts/faraday-gate-smoke.mjs) points the gate at a local estate_entitled mock this
+ * way. It cannot reach any Supabase project, so in a real deployment it can only produce the same
+ * "error" answer (and the same enforce policy) as a wrong URL does today.
+ */
+export function isLoopbackUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    return (u.protocol === "http:" || u.protocol === "https:") && ["127.0.0.1", "[::1]", "localhost"].includes(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Gate config from env names this app already uses (no new secret):
  * NEXT_PUBLIC_SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (server-only) for the check, and
  * NEXT_PUBLIC_SUPABASE_ANON_KEY (publishable) for the gate's own email one-time code.
- * A URL that is not the Faraday project yields an empty config, which the package answers with
- * reason "error" (so the enforce policy below decides: pass through unless enforced).
+ * A URL that is not the Faraday project (or loopback, for the local smoke) yields an empty config,
+ * which the package answers with reason "error" (so the enforce policy below decides: pass through
+ * unless enforced).
  */
 export function gateConfig(env: Env = process.env): GateServerConfig {
   const url = env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  if (!isFaradayProjectUrl(url)) return { supabaseUrl: "", serviceKey: "", anonKey: undefined };
+  if (!isFaradayProjectUrl(url) && !isLoopbackUrl(url)) return { supabaseUrl: "", serviceKey: "", anonKey: undefined };
   return {
     supabaseUrl: url,
     serviceKey: env.SUPABASE_SERVICE_ROLE_KEY ?? "",
